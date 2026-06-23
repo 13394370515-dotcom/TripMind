@@ -48,11 +48,20 @@ app.get('/api/health', (_request, response) => {
 app.use('/api', apiRateLimit)
 
 function cleanJsonContent(content) {
-  return content
+  const cleaned = content
     .replace(/^```json\s*/i, '')
     .replace(/^```\s*/i, '')
     .replace(/```$/i, '')
     .trim()
+
+  const firstBrace = cleaned.indexOf('{')
+  const lastBrace = cleaned.lastIndexOf('}')
+
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    return cleaned.slice(firstBrace, lastBrace + 1)
+  }
+
+  return cleaned
 }
 
 function parsePlan(content) {
@@ -101,8 +110,10 @@ function buildDeepSeekPrompt(userInput, searchResult) {
 7. 根据老人、小孩、情侣、朋友、团建等不同人群调整节奏和内容。
 8. 根据旅行强度控制每天景点数量和步行量。
 9. 根据交通偏好安排公共交通、打车、自驾或混合方式。
-10. 必须输出 JSON，方便前端结构化展示；不要输出 Markdown，不要添加 JSON 之外的解释。
+10. 必须输出合法 JSON，方便前端结构化展示；不要输出 Markdown，不要添加 JSON 之外的解释。
 11. 控制篇幅：每天安排 2-3 个核心点位即可，每个字段用简洁中文，避免长段落。
+12. 不要复制搜索资料原文，不要输出大段参考来源。sources 字段返回空数组 [] 即可，后端会补充来源。
+13. 必须保证 JSON 完整闭合，不能截断。
 
 用户输入：
 ${JSON.stringify(userInput, null, 2)}
@@ -197,7 +208,7 @@ food.options 中每项尽量包含：
   "verifyNote": ""
 }
 
-sources 字段请优先引用搜索参考资料里的 title、url、query、snippet。如果搜索未启用或资料不足，也要在 reliabilityNote 和 verificationChecklist 中说明。
+sources 字段请返回 []。如果搜索未启用或资料不足，也要在 reliabilityNote 和 verificationChecklist 中说明。
 `.trim()
 }
 
@@ -267,7 +278,8 @@ app.post('/api/trips', async (request, response) => {
         },
       ],
       temperature: 0.5,
-      max_tokens: 6500,
+      max_tokens: 8000,
+      response_format: { type: 'json_object' },
     })
 
     if (!deepseekResponse.ok) {
@@ -304,18 +316,9 @@ app.post('/api/trips', async (request, response) => {
     } catch (parseError) {
       console.error('Plan JSON parse error:', parseError.message)
 
-      return response.json({
-        rawText: cleanJsonContent(content),
-        parseFailed: true,
+      return response.status(502).json({
+        message: '这次行程内容没有整理完整，请重新生成一次。',
         searchStatus: searchResult.status,
-        searchStatusText: searchResult.statusText,
-        searchError: searchResult.error,
-        searchDiagnostics: searchResult.diagnostics,
-        sources: searchResult.sources,
-        verificationChecklist: [
-          '结构化解析失败，请人工检查 AI 返回内容。',
-          '景点开放时间、门票价格、预约规则、餐厅营业时间、酒店实时价格和交通时刻表建议出发前核实。',
-        ],
       })
     }
   } catch (error) {
@@ -371,6 +374,7 @@ app.post('/api/trips/chat', async (request, response) => {
       ],
       temperature: 0.5,
       max_tokens: 1800,
+      response_format: { type: 'json_object' },
     })
 
     if (!deepseekResponse.ok) {

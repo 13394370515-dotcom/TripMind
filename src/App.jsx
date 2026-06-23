@@ -447,7 +447,7 @@ function TextList({ items }) {
 
 function buildCopyText(result) {
   if (!result) return ''
-  if (result.parseFailed) return result.rawText || ''
+  if (result.parseFailed) return '本次行程没有整理完整，请重新生成一次。'
 
   const lines = []
   const summary = result.summary || {}
@@ -522,9 +522,9 @@ function ScheduleBlock({ label, block }) {
 function ItineraryDetail({ result }) {
   if (result.parseFailed) {
     return (
-      <section className="panel-card">
-        <h3>原始结果</h3>
-        <pre className="raw-result">{result.rawText}</pre>
+      <section className="panel-card empty-state">
+        <h3>行程没有整理完整</h3>
+        <p>这次生成内容没有成功转换成可读行程，请点击“重新生成”。</p>
       </section>
     )
   }

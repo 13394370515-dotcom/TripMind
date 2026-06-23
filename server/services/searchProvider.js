@@ -94,7 +94,7 @@ function normalizeBochaResults(data, query) {
       return {
         title,
         url,
-        snippet: snippet.slice(0, 260),
+        snippet: snippet.slice(0, 140),
         source,
         publishedDate,
         query,
