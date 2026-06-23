@@ -738,7 +738,7 @@ function App() {
     setError('')
     setDrawerOpen(false)
     const controller = new AbortController()
-    const timeout = window.setTimeout(() => controller.abort(), 90000)
+    const timeout = window.setTimeout(() => controller.abort(), 100000)
 
     try {
       const response = await fetch('/api/trips', {

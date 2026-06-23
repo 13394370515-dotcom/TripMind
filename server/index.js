@@ -10,7 +10,7 @@ const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 const distPath = path.resolve(__dirname, '../dist')
 const apiHits = new Map()
-const DEEPSEEK_TIMEOUT_MS = Number(process.env.DEEPSEEK_TIMEOUT_MS || 70000)
+const DEEPSEEK_TIMEOUT_MS = Number(process.env.DEEPSEEK_TIMEOUT_MS || 80000)
 
 app.use(express.json({ limit: '1mb' }))
 
@@ -102,6 +102,7 @@ function buildDeepSeekPrompt(userInput, searchResult) {
 8. 根据旅行强度控制每天景点数量和步行量。
 9. 根据交通偏好安排公共交通、打车、自驾或混合方式。
 10. 必须输出 JSON，方便前端结构化展示；不要输出 Markdown，不要添加 JSON 之外的解释。
+11. 控制篇幅：每天安排 2-3 个核心点位即可，每个字段用简洁中文，避免长段落。
 
 用户输入：
 ${JSON.stringify(userInput, null, 2)}
@@ -266,7 +267,7 @@ app.post('/api/trips', async (request, response) => {
         },
       ],
       temperature: 0.5,
-      max_tokens: 3500,
+      max_tokens: 6500,
     })
 
     if (!deepseekResponse.ok) {
