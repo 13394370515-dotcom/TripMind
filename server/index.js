@@ -10,6 +10,7 @@ const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 const distPath = path.resolve(__dirname, '../dist')
 const apiHits = new Map()
+const DEEPSEEK_TIMEOUT_MS = Number(process.env.DEEPSEEK_TIMEOUT_MS || 70000)
 
 app.use(express.json({ limit: '1mb' }))
 
@@ -57,6 +58,33 @@ function cleanJsonContent(content) {
 function parsePlan(content) {
   const cleanedContent = cleanJsonContent(content)
   return JSON.parse(cleanedContent)
+}
+
+async function fetchDeepSeek(payload) {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), DEEPSEEK_TIMEOUT_MS)
+
+  try {
+    return await fetch('https://api.deepseek.com/chat/completions', {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        Authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    })
+  } catch (error) {
+    if (error.name === 'AbortError') {
+      throw new Error(`DeepSeek request timed out after ${DEEPSEEK_TIMEOUT_MS}ms`, {
+        cause: error,
+      })
+    }
+
+    throw error
+  } finally {
+    clearTimeout(timeout)
+  }
 }
 
 function buildDeepSeekPrompt(userInput, searchResult) {
@@ -224,27 +252,21 @@ app.post('/api/trips', async (request, response) => {
   const searchResult = await searchTravelInfo(userInput)
 
   try {
-    const deepseekResponse = await fetch('https://api.deepseek.com/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: 'deepseek-chat',
-        messages: [
-          {
-            role: 'system',
-            content:
-              '你是专业的中文自由行规划师，擅长基于搜索资料生成结构化、可执行、谨慎标注需核实信息的旅行方案。',
-          },
-          {
-            role: 'user',
-            content: buildDeepSeekPrompt(userInput, searchResult),
-          },
-        ],
-        temperature: 0.6,
-      }),
+    const deepseekResponse = await fetchDeepSeek({
+      model: 'deepseek-chat',
+      messages: [
+        {
+          role: 'system',
+          content:
+            '你是专业的中文自由行规划师，擅长基于搜索资料生成结构化、可执行、谨慎标注需核实信息的旅行方案。',
+        },
+        {
+          role: 'user',
+          content: buildDeepSeekPrompt(userInput, searchResult),
+        },
+      ],
+      temperature: 0.5,
+      max_tokens: 3500,
     })
 
     if (!deepseekResponse.ok) {
@@ -299,7 +321,9 @@ app.post('/api/trips', async (request, response) => {
     console.error('Trip generation error:', error.message)
 
     return response.status(500).json({
-      message: '生成行程时出现问题，请稍后重试。',
+      message: error.message.includes('timed out')
+        ? '这次规划花的时间太久了。请稍后重试，或先减少旅行天数/偏好数量再生成。'
+        : '生成行程时出现问题，请稍后重试。',
       searchStatus: searchResult.status,
     })
   }
@@ -326,32 +350,26 @@ app.post('/api/trips/chat', async (request, response) => {
   })
 
   try {
-    const deepseekResponse = await fetch('https://api.deepseek.com/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: 'deepseek-chat',
-        messages: [
-          {
-            role: 'system',
-            content:
-              '你是专业中文旅行规划助手。你会基于当前行程、用户追问和联网搜索资料，给出清楚、可执行、谨慎标注需核实信息的回答。',
-          },
-          {
-            role: 'user',
-            content: buildChatPrompt({
-              message: message.trim(),
-              userInput,
-              currentPlan,
-              searchResult,
-            }),
-          },
-        ],
-        temperature: 0.5,
-      }),
+    const deepseekResponse = await fetchDeepSeek({
+      model: 'deepseek-chat',
+      messages: [
+        {
+          role: 'system',
+          content:
+            '你是专业中文旅行规划助手。你会基于当前行程、用户追问和联网搜索资料，给出清楚、可执行、谨慎标注需核实信息的回答。',
+        },
+        {
+          role: 'user',
+          content: buildChatPrompt({
+            message: message.trim(),
+            userInput,
+            currentPlan,
+            searchResult,
+          }),
+        },
+      ],
+      temperature: 0.5,
+      max_tokens: 1800,
     })
 
     if (!deepseekResponse.ok) {
@@ -404,7 +422,9 @@ app.post('/api/trips/chat', async (request, response) => {
     console.error('Trip chat error:', error.message)
 
     return response.status(500).json({
-      message: '处理追问时出现问题，请稍后重试。',
+      message: error.message.includes('timed out')
+        ? '这次调整花的时间太久了。请稍后重试，或把追问内容写得更具体一点。'
+        : '处理追问时出现问题，请稍后重试。',
       searchStatus: searchResult.status,
       searchDiagnostics: searchResult.diagnostics,
     })

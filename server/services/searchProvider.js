@@ -1,6 +1,7 @@
 const DEFAULT_BOCHA_ENDPOINT = 'https://api.bochaai.com/v1/web-search'
-const MAX_QUERIES = 8
-const MAX_RESULTS_PER_QUERY = 3
+const MAX_QUERIES = Number(process.env.MAX_TRAVEL_SEARCH_QUERIES || 5)
+const MAX_RESULTS_PER_QUERY = 2
+const SEARCH_TIMEOUT_MS = Number(process.env.BOCHA_SEARCH_TIMEOUT_MS || 7000)
 
 const OFFICIAL_SOURCE_KEYWORDS = [
   '官网',
@@ -124,26 +125,41 @@ function normalizeBochaResults(data, query) {
 async function searchOneQuery(query) {
   const apiKey = process.env.BOCHA_API_KEY
   const endpoint = process.env.BOCHA_SEARCH_ENDPOINT || DEFAULT_BOCHA_ENDPOINT
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), SEARCH_TIMEOUT_MS)
 
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      query,
-      freshness: 'noLimit',
-      summary: true,
-      count: 6,
-    }),
-  })
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        query,
+        freshness: 'noLimit',
+        summary: true,
+        count: 4,
+      }),
+    })
 
-  if (!response.ok) {
-    throw new Error(`Bocha search failed with status ${response.status}`)
+    if (!response.ok) {
+      throw new Error(`Bocha search failed with status ${response.status}`)
+    }
+
+    return response.json()
+  } catch (error) {
+    if (error.name === 'AbortError') {
+      throw new Error(`Bocha search timed out after ${SEARCH_TIMEOUT_MS}ms`, {
+        cause: error,
+      })
+    }
+
+    throw error
+  } finally {
+    clearTimeout(timeout)
   }
-
-  return response.json()
 }
 
 export async function searchTravelInfo(userInput) {

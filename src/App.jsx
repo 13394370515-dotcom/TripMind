@@ -707,6 +707,18 @@ function normalizeFormForSubmit(form) {
   }
 }
 
+function getFriendlyRequestError(error) {
+  if (error.name === 'AbortError') {
+    return '这次规划花的时间有点久。请稍后重试，或先减少旅行天数/偏好数量。'
+  }
+
+  if (error instanceof TypeError || error.message === 'Failed to fetch') {
+    return '连接中断了。免费服务首次唤醒或生成时间过长时可能发生，请稍后再试一次。'
+  }
+
+  return error.message || '生成行程失败，请稍后重试。'
+}
+
 function App() {
   const [form, setForm] = useState(initialForm)
   const [result, setResult] = useState(null)
@@ -725,10 +737,13 @@ function App() {
     setIsLoading(true)
     setError('')
     setDrawerOpen(false)
+    const controller = new AbortController()
+    const timeout = window.setTimeout(() => controller.abort(), 90000)
 
     try {
       const response = await fetch('/api/trips', {
         method: 'POST',
+        signal: controller.signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(normalizeFormForSubmit(form)),
       })
@@ -736,8 +751,9 @@ function App() {
       if (!response.ok) throw new Error(data.message || '生成行程失败，请稍后重试。')
       setResult(data)
     } catch (requestError) {
-      setError(requestError.message)
+      setError(getFriendlyRequestError(requestError))
     } finally {
+      window.clearTimeout(timeout)
       setIsLoading(false)
     }
   }
